@@ -6,6 +6,6 @@ from .pls import perform_pls, calculate_vip
 
 __all__ = [
     "perform_pls",
-    "calculate_vip"
+    "calculate_vip",
     # "perform_pca",
 ]

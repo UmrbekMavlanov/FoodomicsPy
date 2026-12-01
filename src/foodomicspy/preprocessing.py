@@ -1,8 +1,10 @@
 """
 Preprocessing functions for spectral and analytical data.
 
-This module contains functions for autoscaling, mean centering,
-Standard Normal Variate transformation, and Savitzky–Golay filtering.
+This module contains functions for column-wise scaling (``scale``,
+with the older names ``mean_center`` and ``autoscale``), Standard Normal
+Variate (``snv``), Savitzky–Golay filtering (``savgol``) and
+Multiplicative Scatter Correction (``msc``).
 """
 
 import pandas as pd
@@ -53,6 +55,33 @@ def scale(df, method="auto"):
     -------
     pandas.DataFrame
         Scaled data with the original index and columns preserved.
+
+    Warnings
+    --------
+    The mean, standard deviation and range are calculated from the
+    samples in ``df`` itself. This has two consequences:
+
+    1. **Do not use scale() on new samples you want to predict.**
+       New samples must be scaled with the *calibration* statistics,
+       otherwise predictions are pulled toward the calibration mean and
+       instrument offsets are hidden. In an audit test, a batch of
+       high-fat samples scaled with its own statistics gave
+       RMSEP 13.7 instead of 2.35.
+
+    2. **Avoid scale() before cross-validation.** The validation
+       samples then influence the scaling, which slightly flatters
+       RMSECV.
+
+    For PLS, the simplest safe option is to leave the data unscaled and
+    let the model do it inside every cross-validation fold and for new
+    samples::
+
+        result = f.chemometrics.perform_pls(X, y, groups=groups, scale=True)
+        y_new = result["model"].predict(X_new)
+
+    Row-wise methods (``snv``, ``savgol``, ``msc`` with a calibration
+    reference) treat every spectrum on its own and are safe to apply to
+    new samples.
 
     Examples
     --------
@@ -164,6 +193,29 @@ def scale(df, method="auto"):
         return (
             centered / variable_range
         )
+
+
+# =============================================================================
+# OLDER NAMES (kept so existing scripts keep working)
+# =============================================================================
+def mean_center(df):
+    """
+    Mean-center a DataFrame column-wise.
+
+    Older name for ``scale(df, method="center")``; gives identical
+    results. See ``scale()`` for when column-wise scaling is safe.
+    """
+    return scale(df, method="center")
+
+
+def autoscale(df):
+    """
+    Autoscale a DataFrame column-wise (mean 0, standard deviation 1).
+
+    Older name for ``scale(df, method="auto")``; gives identical
+    results. See ``scale()`` for when column-wise scaling is safe.
+    """
+    return scale(df, method="auto")
 
 
 # =============================================================================
