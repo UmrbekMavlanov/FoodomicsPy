@@ -50,6 +50,8 @@ dependencies = [
     "statsmodels>=0.14",
     "openpyxl>=3.1",
     "h5py>=3.8",
+    "tables>=3.8",          # needed by pandas for save_hdf/read_hdf (HDF5)
+    "kaleido>=1.0",         # needed by save_figure for .png/.svg/.pdf export
     "nmrglue>=0.10",
     "brukeropusreader"
 ]
