@@ -2,7 +2,7 @@ import foodomicspy as f
 
 
 def test_package_version():
-    assert f.__version__ == "0.1.0"
+    assert f.__version__ == "0.1.1"
 
 
 def test_public_modules_available():

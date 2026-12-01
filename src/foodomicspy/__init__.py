@@ -5,7 +5,7 @@ FoodomicsPy
 Python tools for foodomics data analysis.
 """
 
-__version__ = "0.1.0"
+__version__ = "0.1.1"
 
 from . import chemometrics
 from . import io
