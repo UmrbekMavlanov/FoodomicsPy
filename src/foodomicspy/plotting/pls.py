@@ -1569,3 +1569,306 @@ def plot_pls(
     )
 
     return fig, axes
+
+# =============================================================================
+# PLS VIP
+# =============================================================================
+def plot_pls_vip(
+    result,
+    ax=None,
+    threshold=1.0,
+    show_threshold=True,
+    highlight_above_threshold=True,
+    reverse_x=False,
+    xlabel="Variable",
+    title="Variable Importance in Projection",
+    save_path=None,
+    dpi=600,
+):
+    """
+    Plot Variable Importance in Projection (VIP) scores.
+
+    Parameters
+    ----------
+    result : dict
+        Result returned by ``perform_pls()``.
+
+    ax : matplotlib.axes.Axes or None, default=None
+        Existing axes on which to draw the plot.
+
+        When None, a new figure is created.
+
+    threshold : float, default=1.0
+        Reference VIP threshold.
+
+        A value of 1 is commonly used as a practical reference for
+        identifying variables with above-average importance.
+
+        The threshold is intended as an interpretation aid and should
+        not be treated as a statistical significance cutoff.
+
+    show_threshold : bool, default=True
+        Draw a horizontal reference line at ``threshold``.
+
+    highlight_above_threshold : bool, default=True
+        Highlight variables whose VIP score is greater than or equal to
+        the specified threshold.
+
+    reverse_x : bool, default=False
+        Reverse the x-axis.
+
+        This is useful for spectra such as FTIR or NMR when the
+        conventional display direction is descending.
+
+    xlabel : str, default="Variable"
+        Label for the x-axis.
+
+        Examples include:
+
+            "Wavenumber (cm⁻¹)"
+            "Wavelength (nm)"
+            "Chemical shift (ppm)"
+            "Relaxation time (ms)"
+
+    title : str or None, default="Variable Importance in Projection"
+        Plot title.
+
+    save_path : str, pathlib.Path, or None, default=None
+        Optional output path.
+
+    dpi : int, default=600
+        Resolution for raster output.
+
+    Returns
+    -------
+    fig : matplotlib.figure.Figure
+        Matplotlib figure.
+
+    ax : matplotlib.axes.Axes
+        Matplotlib axes.
+
+    Examples
+    --------
+    >>> fig, ax = f.plotting.plot_pls_vip(
+    ...     result
+    ... )
+
+    For FTIR:
+
+    >>> fig, ax = f.plotting.plot_pls_vip(
+    ...     result,
+    ...     reverse_x=True,
+    ...     xlabel="Wavenumber (cm⁻¹)",
+    ... )
+
+    For NMR:
+
+    >>> fig, ax = f.plotting.plot_pls_vip(
+    ...     result,
+    ...     reverse_x=True,
+    ...     xlabel="Chemical shift (ppm)",
+    ... )
+    """
+
+    # -------------------------------------------------------------------------
+    # 1. Import here to avoid duplicating VIP calculation
+    # -------------------------------------------------------------------------
+    from ..chemometrics import calculate_vip
+
+    # -------------------------------------------------------------------------
+    # 2. Calculate VIP
+    # -------------------------------------------------------------------------
+    vip = calculate_vip(
+        result
+    )
+
+    if threshold < 0:
+        raise ValueError(
+            "'threshold' must be greater than or equal to zero."
+        )
+
+    # -------------------------------------------------------------------------
+    # 3. Determine x-axis
+    # -------------------------------------------------------------------------
+    feature_names = vip.index
+
+    try:
+
+        x = np.asarray(
+            feature_names,
+            dtype=float,
+        )
+
+        numeric_axis = True
+
+    except (
+        TypeError,
+        ValueError,
+    ):
+
+        x = np.arange(
+            len(vip)
+        )
+
+        numeric_axis = False
+
+    y = vip.to_numpy(
+        dtype=float
+    )
+
+    # -------------------------------------------------------------------------
+    # 4. Create figure
+    # -------------------------------------------------------------------------
+    created_figure = (
+        ax is None
+    )
+
+    if created_figure:
+
+        fig, ax = plt.subplots(
+            figsize=(8.0, 4.5)
+        )
+
+    else:
+
+        fig = ax.figure
+
+    # -------------------------------------------------------------------------
+    # 5. Plot all VIP values
+    # -------------------------------------------------------------------------
+    ax.plot(
+        x,
+        y,
+        linewidth=1.4,
+        zorder=2,
+    )
+
+    # -------------------------------------------------------------------------
+    # 6. Highlight important variables
+    # -------------------------------------------------------------------------
+    if highlight_above_threshold:
+
+        important_mask = (
+            y >= threshold
+        )
+
+        ax.scatter(
+            x[important_mask],
+            y[important_mask],
+            s=24,
+            edgecolor="black",
+            linewidth=0.4,
+            zorder=3,
+            label=(
+                f"VIP ≥ {threshold:g}"
+            ),
+        )
+
+    # -------------------------------------------------------------------------
+    # 7. Threshold
+    # -------------------------------------------------------------------------
+    if show_threshold:
+
+        ax.axhline(
+            threshold,
+            color="black",
+            linestyle="--",
+            linewidth=1.0,
+            alpha=0.75,
+            label=(
+                f"Threshold = {threshold:g}"
+            ),
+            zorder=1,
+        )
+
+    # -------------------------------------------------------------------------
+    # 8. Labels
+    # -------------------------------------------------------------------------
+    ax.set_xlabel(
+        xlabel
+    )
+
+    ax.set_ylabel(
+        "VIP score"
+    )
+
+    if title is not None:
+
+        ax.set_title(
+            title,
+            loc="left",
+        )
+
+    # -------------------------------------------------------------------------
+    # 9. Non-numeric feature names
+    # -------------------------------------------------------------------------
+    if not numeric_axis:
+
+        # Showing every variable name can become unreadable for large
+        # feature matrices. Display a limited number of evenly spaced
+        # labels instead.
+
+        n_ticks = min(
+            10,
+            len(feature_names),
+        )
+
+        tick_positions = np.linspace(
+            0,
+            len(feature_names) - 1,
+            n_ticks,
+            dtype=int,
+        )
+
+        ax.set_xticks(
+            tick_positions
+        )
+
+        ax.set_xticklabels(
+            feature_names[
+                tick_positions
+            ],
+            rotation=45,
+            ha="right",
+        )
+
+    # -------------------------------------------------------------------------
+    # 10. Reverse spectral axis if requested
+    # -------------------------------------------------------------------------
+    if reverse_x:
+
+        ax.invert_xaxis()
+
+    # -------------------------------------------------------------------------
+    # 11. Styling
+    # -------------------------------------------------------------------------
+    _style_axis(
+        ax
+    )
+
+    if (
+        show_threshold
+        or highlight_above_threshold
+    ):
+
+        ax.legend(
+            frameon=False
+        )
+
+    # -------------------------------------------------------------------------
+    # 12. Layout
+    # -------------------------------------------------------------------------
+    if created_figure:
+
+        fig.tight_layout()
+
+    # -------------------------------------------------------------------------
+    # 13. Save
+    # -------------------------------------------------------------------------
+    _save_figure(
+        fig,
+        save_path,
+        dpi,
+    )
+
+    return fig, ax
