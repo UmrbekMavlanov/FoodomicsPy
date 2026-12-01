@@ -52,12 +52,14 @@ def align_reference_peak(
     ------
     ValueError
         If no ppm values are found within the selected reference
-        window.
+        window, or if a sample has only NaN values inside it.
 
     Notes
     -----
     This function uses integer-point shifting. It does not interpolate
     between spectral points.
+
+    NaN values inside the window are ignored when the peak is located.
 
     Signal values shifted beyond the spectral boundaries are discarded.
     Empty positions created at the opposite edge are filled with
@@ -113,8 +115,20 @@ def align_reference_peak(
     # Find the maximum peak within the window for each spectrum
     window_indices = np.where(mask)[0]
 
+    # NaN values (e.g. edges filled after interpolation) are ignored when
+    # locating the peak. np.argmax would otherwise return the position of
+    # the first NaN and shift the spectrum by the wrong amount.
+    window_values = X[:, mask]
+    all_missing = np.isnan(window_values).all(axis=1)
+
+    if all_missing.any():
+        raise ValueError(
+            "These samples contain only NaN values inside the reference "
+            f"window {window}: {list(df.index[all_missing])}"
+        )
+
     peak_indices = window_indices[
-        np.argmax(X[:, mask], axis=1)
+        np.nanargmax(window_values, axis=1)
     ]
 
     # Calculate the required integer-point shifts

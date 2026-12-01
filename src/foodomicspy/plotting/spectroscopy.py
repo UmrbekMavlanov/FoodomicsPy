@@ -42,9 +42,10 @@ def plot_nmr_interactive(
         values in columns.
 
     metadata : pandas.DataFrame, optional
-        Sample metadata. When duplicate sample IDs are present,
-        metadata must contain the same number of rows as `df` and must
-        be arranged in the same row order.
+        Sample metadata indexed by sample ID. Rows are matched to
+        spectra by sample ID. When duplicate sample IDs are present,
+        metadata must contain the same sample IDs as `df`, in the same
+        row order.
 
     color_by : str, optional
         Metadata column used to color the spectra.
@@ -192,14 +193,39 @@ def plot_nmr_interactive(
                 f"Available columns: {list(metadata.columns)}"
             )
 
-        if len(metadata) != len(df):
-            raise ValueError(
-                "When duplicate sample IDs are present, metadata "
-                "and df must contain the same number of rows and "
-                "be arranged in the same order."
-            )
+        if df.index.is_unique and metadata.index.is_unique:
+            # Match metadata to spectra by sample ID, not by row order,
+            # so a differently sorted metadata table cannot mislabel
+            # samples.
+            missing_samples = df.index.difference(metadata.index)
 
-        metadata_plot = metadata.copy()
+            if len(missing_samples) > 0:
+                raise ValueError(
+                    "Some samples in df are missing from metadata: "
+                    f"{list(missing_samples)}"
+                )
+
+            metadata_plot = metadata.loc[df.index].copy()
+
+        else:
+            # Duplicate sample IDs: rows are matched by position, so the
+            # two tables must list the same IDs in the same order.
+            if len(metadata) != len(df):
+                raise ValueError(
+                    "When duplicate sample IDs are present, metadata "
+                    "and df must contain the same number of rows and "
+                    "be arranged in the same order."
+                )
+
+            if not metadata.index.equals(df.index):
+                raise ValueError(
+                    "When duplicate sample IDs are present, metadata "
+                    "must have the same sample IDs as df, in the same "
+                    "order. Sort both tables the same way, or set the "
+                    "metadata index to df.index."
+                )
+
+            metadata_plot = metadata.copy()
 
         if max_samples is not None:
             metadata_plot = metadata_plot.iloc[:max_samples]

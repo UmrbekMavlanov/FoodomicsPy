@@ -65,12 +65,23 @@ def save_figure(
         ".jpeg",
         ".webp",
     }:
-        fig.write_image(
-            path,
-            width=width,
-            height=height,
-            scale=scale,
-        )
+        try:
+            fig.write_image(
+                path,
+                width=width,
+                height=height,
+                scale=scale,
+            )
+        except Exception as error:
+            raise RuntimeError(
+                f"Could not save '{path.name}' as a static image. "
+                "Static export needs the 'kaleido' package and a Chrome "
+                "or Chromium browser. Install them with:\n"
+                "    pip install -U kaleido\n"
+                "    plotly_get_chrome\n"
+                "Saving as .html always works without them.\n"
+                f"Original error: {error}"
+            ) from error
 
     else:
         raise ValueError(

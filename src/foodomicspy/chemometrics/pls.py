@@ -8,6 +8,7 @@ predictions, residuals, and latent-variable outputs.
 
 from __future__ import annotations
 
+import warnings
 from typing import Any
 
 import numpy as np
@@ -86,6 +87,10 @@ def perform_pls(
 
     groups : array-like or None, default=None
         Optional group label for every sample.
+
+        If X, y or groups are pandas objects with sample IDs in their
+        index, the IDs must be in the same order; otherwise an error is
+        raised instead of silently pairing the wrong rows.
 
         When supplied, GroupKFold is used and samples belonging to the
         same group are always kept in the same fold.
@@ -325,6 +330,12 @@ def perform_pls(
             "X and y contain different numbers of samples: "
             f"X has {n_samples}, while y has {len(y_array)}."
         )
+
+    # Safeguard: X, y and groups are combined row by row, so they must
+    # describe the same samples in the same order.
+    if isinstance(X, pd.DataFrame):
+        _check_same_sample_order(X.index, y, "y")
+        _check_same_sample_order(X.index, groups, "groups")
 
     if n_samples < 3:
         raise ValueError(
@@ -1044,6 +1055,44 @@ def perform_pls(
     }
 
     return result
+
+
+# =============================================================================
+# INTERNAL HELPERS
+# =============================================================================
+def _check_same_sample_order(x_index, other, name):
+    """
+    Make sure a pandas ``y`` or ``groups`` lists the same samples as X,
+    in the same order.
+
+    - Same index as X: fine.
+    - No sample IDs in common (for example a plain 0, 1, 2 ... index):
+      rows are paired by position and a warning is shown.
+    - Some or all IDs in common but in a different order, or different
+      samples: an error is raised.
+    """
+    if not isinstance(other, (pd.Series, pd.DataFrame)):
+        return
+
+    other_index = other.index
+
+    if other_index.equals(x_index):
+        return
+
+    if len(x_index.intersection(other_index)) == 0:
+        warnings.warn(
+            f"The index of '{name}' shares no sample IDs with X, so rows "
+            "are paired by position. Make sure both are in the same "
+            "sample order.",
+            stacklevel=3,
+        )
+        return
+
+    raise ValueError(
+        f"'{name}' does not list the same samples as X in the same order. "
+        f"Reorder it first, for example {name} = {name}.loc[X.index], "
+        "or use f.utils.align_data_metadata()."
+    )
 
 
 # =============================================================================

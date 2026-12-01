@@ -6,6 +6,7 @@ and for saving and loading pandas DataFrames in HDF5 format.
 """
 
 import re
+import warnings
 from pathlib import Path
 from typing import Union
 
@@ -48,7 +49,13 @@ def load_lf_nmr(path):
         If the specified path is not a folder.
 
     ValueError
-        If no valid LF-NMR spectra are found.
+        If no valid LF-NMR spectra are found, if two files share the
+        same name (sample ID), or if files have different time axes.
+
+    Warns
+    -----
+    UserWarning
+        If some XML files could not be read and were left out.
 
     Examples
     --------
@@ -82,11 +89,17 @@ def load_lf_nmr(path):
 
     spectra = {}
     time_axis = None
+    first_file = None
+    source_files = {}
+    skipped = []
+    duplicates = []
+    axis_mismatch = []
 
     for file in files:
         try:
             text = file.read_text(errors="ignore")
-        except Exception:
+        except Exception as exc:
+            skipped.append(f"{file}: {exc}")
             continue
 
         if "Seconds" not in text:
@@ -126,15 +139,59 @@ def load_lf_nmr(path):
             len(seconds)
             == len(real)
             == len(imag)
-        ):
+        ) or len(seconds) == 0:
+            skipped.append(
+                f"{file}: time, real and imaginary columns "
+                "have different lengths"
+            )
             continue
 
         magnitude = np.sqrt(
             np.square(real) + np.square(imag)
         )
 
+        file_time_axis = np.asarray(seconds) * 1000
+
+        # Safeguard: never overwrite a sample that was already loaded
+        # (e.g. the same file name in two different subfolders).
+        if file.stem in spectra:
+            duplicates.append(
+                f"'{file.stem}': {source_files[file.stem]} and {file}"
+            )
+            continue
+
+        # Safeguard: all files must share the same time axis, otherwise
+        # the columns of the returned table would be wrong for some rows.
+        if time_axis is None:
+            time_axis = file_time_axis
+            first_file = file
+        elif (
+            file_time_axis.shape != time_axis.shape
+            or not np.allclose(file_time_axis, time_axis, rtol=1e-7, atol=1e-9)
+        ):
+            axis_mismatch.append(str(file))
+            continue
+
         spectra[file.stem] = magnitude
-        time_axis = np.asarray(seconds) * 1000
+        source_files[file.stem] = file
+
+    if duplicates:
+        raise ValueError(
+            "Duplicate LF-NMR sample IDs (file names) were found. "
+            "Each sample would overwrite the previous one, so nothing "
+            "was loaded. Rename the files so every name is unique:\n  "
+            + "\n  ".join(duplicates)
+        )
+
+    if axis_mismatch:
+        raise ValueError(
+            "These LF-NMR files have a different time axis from the "
+            f"first file ({first_file}) and cannot be placed in the same "
+            "table. Load them separately:\n  "
+            + "\n  ".join(axis_mismatch)
+        )
+
+    _warn_skipped(skipped, "LF-NMR")
 
     if not spectra or time_axis is None:
         raise ValueError(
@@ -421,6 +478,7 @@ def read_opus(
 
     spectra: dict[str, np.ndarray] = {}
     reference_axis: np.ndarray | None = None
+    skipped = []
 
     for file_path in files:
         try:
@@ -435,6 +493,7 @@ def read_opus(
                         "no 'AB' block."
                     )
 
+                skipped.append(f"{file_path.name}: no 'AB' block")
                 continue
 
             x = np.asarray(
@@ -487,6 +546,10 @@ def read_opus(
                             "the reference axis."
                         )
 
+                    skipped.append(
+                        f"{file_path.name}: wavenumber axis differs "
+                        "(strict_axis=True)"
+                    )
                     continue
 
                 y = _interpolate_spectrum(
@@ -514,6 +577,10 @@ def read_opus(
                     f"Could not read "
                     f"{file_path.name}: {exc}"
                 )
+
+            skipped.append(f"{file_path.name}: {exc}")
+
+    _warn_skipped(skipped, "OPUS")
 
     if not spectra or reference_axis is None:
         return pd.DataFrame()
@@ -642,6 +709,7 @@ def read_benchtop(
     spectra = []
     sample_names = []
     reference_axis = None
+    skipped = []
 
     csv_formats = [
         {"sep": ";", "decimal": ","},
@@ -736,6 +804,10 @@ def read_benchtop(
                                 "the reference axis."
                             )
 
+                        skipped.append(
+                            f"{file_path}: chemical-shift axis differs "
+                            "(strict_axis=True)"
+                        )
                         continue
 
                     y = _interpolate_spectrum(
@@ -764,6 +836,23 @@ def read_benchtop(
                 print(
                     f"Could not read {file_path}: {exc}"
                 )
+
+            skipped.append(f"{file_path}: {exc}")
+
+    _warn_skipped(skipped, "benchtop NMR")
+
+    # Duplicate sample IDs are kept on purpose (see docstring), but the
+    # user is told about them so they are not mistaken for one sample.
+    repeated = sorted(
+        {name for name in sample_names if sample_names.count(name) > 1}
+    )
+
+    if repeated:
+        warnings.warn(
+            f"{len(repeated)} sample ID(s) occur more than once and are "
+            "kept as separate rows: " + ", ".join(repeated),
+            stacklevel=2,
+        )
 
     if not spectra or reference_axis is None:
         return pd.DataFrame()
@@ -916,7 +1005,10 @@ def read_bruker(
         )
 
     spectra = {}
+    source_files = {}
     reference_axis = None
+    skipped = []
+    duplicates = []
 
     # -------------------------------------------------------------------------
     # Read spectra
@@ -980,6 +1072,15 @@ def read_bruker(
                     "The ppm axis is not strictly monotonic."
                 )
 
+            # Safeguard: never overwrite a sample that was already loaded
+            if sample_id in spectra:
+                duplicates.append(
+                    f"'{sample_id}': {source_files[sample_id]} and {file_path}"
+                )
+                continue
+
+            source_files[sample_id] = file_path
+
             # Use the first valid spectrum as the reference
             if reference_axis is None:
                 reference_axis = ppm_axis
@@ -1012,6 +1113,18 @@ def read_bruker(
                 print(
                     f"Skipped {file_path}: {error}"
                 )
+
+            skipped.append(f"{file_path}: {error}")
+
+    if duplicates:
+        raise ValueError(
+            "Duplicate Bruker sample IDs were found, so one spectrum "
+            "would overwrite another. Nothing was loaded. Use "
+            "id_from='dataset' or rename the folders:\n  "
+            + "\n  ".join(duplicates)
+        )
+
+    _warn_skipped(skipped, "Bruker")
 
     # -------------------------------------------------------------------------
     # Create output DataFrame
@@ -1046,6 +1159,29 @@ def read_bruker(
 # =============================================================================
 # INTERNAL HELPERS
 # =============================================================================
+
+def _warn_skipped(skipped, data_type):
+    """
+    Warn when files were left out, so samples are never dropped silently.
+
+    The warning is shown even when ``verbose=False``.
+    """
+    if not skipped:
+        return
+
+    shown = skipped[:10]
+    more = len(skipped) - len(shown)
+
+    message = (
+        f"{len(skipped)} {data_type} file(s) were NOT loaded:\n  "
+        + "\n  ".join(shown)
+    )
+
+    if more:
+        message += f"\n  ... and {more} more"
+
+    warnings.warn(message, stacklevel=3)
+
 
 def _interpolate_spectrum(
     source_axis: np.ndarray,
