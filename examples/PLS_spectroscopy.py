@@ -15,8 +15,8 @@ The example shows how to:
 4. Define X and y
 5. Define groups for grouped cross-validation
 6. Crop the predictor range
-7. Preprocess X
-8. Run PLS regression
+7. Preprocess X (row-wise only; see the note on scaling)
+8. Run PLS regression with scaling inside cross-validation
 9. Inspect model statistics
 10. Inspect component optimization
 11. Plot PLS diagnostics
@@ -330,10 +330,22 @@ print(X.shape[1])
 # 11. PREPROCESS X
 # =============================================================================
 
+# Column-wise scaling (autoscaling, Pareto, ...) is NOT done here.
+#
+# f.preprocessing.scale() calculates the mean and standard deviation from
+# all samples it is given. Doing that before cross-validation lets the
+# validation samples influence the scaling (data leakage), and doing it
+# on new samples gives biased predictions. Instead, scaling is done
+# inside perform_pls() with scale=True (see step 12), which repeats it
+# correctly within every cross-validation fold.
+#
+# Row-wise preprocessing (each spectrum on its own) is safe to apply
+# here, for example:
+#
+#     X_prep = f.preprocessing.snv(X)
+#     X_prep = f.preprocessing.savgol(X, window_length=15, polyorder=2, deriv=1)
 
-X_prep = f.preprocessing.scale(
-    X, "auto"
-) # or "pareto"
+X_prep = X.copy()
 
 
 # %% =========================================================================
@@ -353,9 +365,9 @@ result = f.chemometrics.perform_pls(
     # Keep related measurements together
     groups=groups,
 
-    # X was already preprocessed above,
-    # therefore internal sklearn scaling is disabled
-    scale=False,
+    # Autoscale inside the model: the scaling is learned from the
+    # training samples of each fold only, so there is no data leakage.
+    scale=True,
 
     # Select the model with minimum RMSECV
     selection_metric="rmsecv",
@@ -680,14 +692,29 @@ print(
 
 
 # %% =========================================================================
-# 25. SHOW ALL FIGURES
+# 25. OPTIONAL: PREDICT NEW SAMPLES
+# =============================================================================
+
+# New samples must get exactly the same row-wise preprocessing and
+# cropping as the calibration samples. Do NOT apply
+# f.preprocessing.scale() to them: the model stored in result["model"]
+# already applies the calibration scaling (because scale=True above).
+#
+#     X_new = pd.read_excel("new_samples.xlsx", index_col=0)
+#     X_new = f.utils.crop_spectra(X_new, (0, 1000))
+#     X_new = X_new[X_prep.columns]          # same variables, same order
+#     y_new = result["model"].predict(X_new.to_numpy()).ravel()
+
+
+# %% =========================================================================
+# 26. SHOW ALL FIGURES
 # =============================================================================
 
 plt.show()
 
 
 # %% =========================================================================
-# 26. FINAL MESSAGE
+# 27. FINAL MESSAGE
 # =============================================================================
 
 print()
