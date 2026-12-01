@@ -1,27 +1,35 @@
+# Python bytecode and caches (rebuilt automatically)
 __pycache__/
 *.py[cod]
 .ipynb_checkpoints/
+.pytest_cache/
+.ruff_cache/
 
+# macOS
 .DS_Store
 
+# Build output
 *.egg-info/
 build/
 dist/
 
+# Python environments
 .venv/
+venv/
+env/
 .env/
+test-foodomicspy/
 
+# Editors
 .spyproject/
 .spyderproject/
-
-.pytest_cache/
-.ruff_cache/
-
-.coverage
-htmlcov/
-
 .vscode/
 .idea/
 
+# Coverage and logs
+.coverage
+htmlcov/
 *.log
-test-foodomicspy/
+
+# Office lock files
+~$*
