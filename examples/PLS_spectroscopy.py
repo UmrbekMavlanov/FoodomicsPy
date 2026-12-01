@@ -155,8 +155,9 @@ import foodomicspy as f
 # =============================================================================
 
 # Main project folder
+# Change this to the folder of your own project.
 dir_project = Path(
-    "/Users/pwk225/Library/CloudStorage/Dropbox/Research/Boost"
+    "path/to/your/project"
 )
 
 # Change the working directory to the project folder
